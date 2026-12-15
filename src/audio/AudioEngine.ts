@@ -1,4 +1,4 @@
-import { exportProcessedWavBlob } from './AudioExporter';
+import { exportProcessedAudioBlob, type ExportFormat } from './AudioExporter';
 import { DroneSynth } from './DroneSynth';
 import { transcodeToWavArrayBuffer } from './FfmpegFallback';
 import { unlockIosAudio } from './iosAudioUnlock';
@@ -272,6 +272,7 @@ export class AudioEngine {
     endSec: number;
     semitones: number;
     speedPercent: number;
+    format: ExportFormat;
     onProgress?: (percent: number) => void;
   }): Promise<Blob> {
     if (!this.decodedBuffer) {
@@ -281,7 +282,7 @@ export class AudioEngine {
     const right =
       this.decodedBuffer.numberOfChannels > 1 ? this.decodedBuffer.getChannelData(1) : left;
 
-    return exportProcessedWavBlob({
+    return exportProcessedAudioBlob({
       left,
       right,
       sampleRate: this.decodedBuffer.sampleRate,
@@ -289,6 +290,7 @@ export class AudioEngine {
       endSec: params.endSec,
       semitones: params.semitones,
       speedPercent: params.speedPercent,
+      format: params.format,
       onProgress: params.onProgress,
     });
   }

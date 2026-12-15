@@ -378,6 +378,7 @@ export const App: React.FC = () => {
         endSec,
         semitones,
         speedPercent,
+        format: req.format,
         onProgress,
       });
 

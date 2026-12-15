@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { Check, Download, Minus, Moon, Plus, RotateCcw, Sun, Trash2 } from 'lucide-react';
-import { buildExportFileName } from '../audio/AudioExporter';
+import {
+  buildExportFileName,
+  estimateExportSizeBytes,
+  type ExportFormat,
+} from '../audio/AudioExporter';
 import type { KeyName, MusicMode, TongyinBase } from '../music/theory';
 import {
   calculateInstrumentHint,
@@ -15,8 +19,15 @@ export interface ExportRequest {
   applyPitch: boolean;
   applyAbRange: boolean;
   applySpeed: boolean;
+  format: ExportFormat;
   fileName: string;
 }
+
+const EXPORT_FORMATS: readonly { id: ExportFormat; label: string; sub: string }[] = [
+  { id: 'mp3', label: 'MP3', sub: '192kbps 小檔' },
+  { id: 'flac', label: 'FLAC', sub: '無損壓縮' },
+  { id: 'wav', label: 'WAV', sub: '原始無壓縮' },
+];
 
 interface TabSettingsProps {
   theme: ThemeMode;
@@ -88,6 +99,7 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
 
   // Export options & progress state
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('mp3');
   const [applyPitch, setApplyPitch] = useState(true);
   const [applyAbRange, setApplyAbRange] = useState(true);
   const [applySpeed, setApplySpeed] = useState(false);
@@ -107,6 +119,7 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
     : 0;
   const effectiveSpeed = applySpeed ? speed : 100;
   const estimatedOutSec = exportRangeSec / (effectiveSpeed / 100);
+  const estimatedBytes = estimateExportSizeBytes(estimatedOutSec, exportFormat);
 
   const previewExportName = buildExportFileName({
     originalFileName: cachedFileName,
@@ -118,6 +131,7 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
     abA,
     abB,
     duration,
+    format: exportFormat,
   });
 
   const handleExportClick = async () => {
@@ -133,6 +147,7 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
           applyPitch,
           applyAbRange,
           applySpeed,
+          format: exportFormat,
           fileName: previewExportName,
         },
         (pct) => setExportProgress(pct)
@@ -459,8 +474,37 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
               color: 'var(--text-muted)',
             }}
           >
-            WAV 16-bit 離線轉檔
+            100% 離線轉檔
           </span>
+        </div>
+
+        {/* Export Format Selector (MP3 192kbps / FLAC / WAV) */}
+        <div className="grid grid-cols-3 gap-1.5">
+          {EXPORT_FORMATS.map((fmt) => {
+            const active = exportFormat === fmt.id;
+            return (
+              <button
+                key={fmt.id}
+                type="button"
+                disabled={exporting}
+                onClick={() => setExportFormat(fmt.id)}
+                className="py-1.5 px-2 rounded-lg border flex flex-col items-center justify-center transition-colors disabled:opacity-50"
+                style={{
+                  backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                  borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                  color: active ? 'var(--accent)' : 'var(--text-primary)',
+                }}
+              >
+                <span className="text-xs font-extrabold leading-tight">{fmt.label}</span>
+                <span
+                  className="text-[10px] leading-tight mt-0.5"
+                  style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
+                >
+                  {fmt.sub}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Option 1: Apply Pitch Shift */}
@@ -559,7 +603,7 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
                 {previewExportName}
               </span>
               <span className="shrink-0 tabular-nums font-bold" style={{ color: 'var(--accent)' }}>
-                約 {formatTime(estimatedOutSec)}
+                {formatTime(estimatedOutSec)} · 約 {formatFileSize(estimatedBytes)}
               </span>
             </div>
           )}
@@ -592,8 +636,8 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
               {!hasTrack
                 ? '請先於上方匯入音樂'
                 : exporting
-                  ? `正在處理音訊並匯出... ${exportProgress}%`
-                  : '匯出樂曲 (.wav)'}
+                  ? `正在編碼為 ${exportFormat.toUpperCase()}... ${exportProgress}%`
+                  : `匯出樂曲 (.${exportFormat})`}
             </span>
           </button>
 
