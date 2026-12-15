@@ -1,3 +1,4 @@
+import { exportProcessedWavBlob } from './AudioExporter';
 import { DroneSynth } from './DroneSynth';
 import { transcodeToWavArrayBuffer } from './FfmpegFallback';
 import { unlockIosAudio } from './iosAudioUnlock';
@@ -63,6 +64,7 @@ export class AudioEngine {
   private droneSynth: DroneSynth | null = null;
   private metronomeEngine: MetronomeEngine | null = null;
 
+  private decodedBuffer: AudioBuffer | null = null;
   private duration = 0;
   private sampleRate = 44100;
   private currentTime = 0;
@@ -216,6 +218,7 @@ export class AudioEngine {
     const overview = buildWaveformLayer(leftCopy, rightCopy, 600);
     const highRes = buildWaveformLayer(leftCopy, rightCopy, 24000);
 
+    this.decodedBuffer = audioBuffer;
     this.duration = audioBuffer.duration;
     this.sampleRate = audioBuffer.sampleRate;
     this.currentTime = 0;
@@ -256,11 +259,38 @@ export class AudioEngine {
 
   public clearTrack(): void {
     this.pause();
+    this.decodedBuffer = null;
     this.hasTrack = false;
     this.duration = 0;
     this.currentTime = 0;
     this.workletNode?.port.postMessage({ type: 'clear' });
     this.onPositionCb?.(0);
+  }
+
+  public async exportAudio(params: {
+    startSec: number;
+    endSec: number;
+    semitones: number;
+    speedPercent: number;
+    onProgress?: (percent: number) => void;
+  }): Promise<Blob> {
+    if (!this.decodedBuffer) {
+      throw new Error('尚未載入任何音訊檔案，請先匯入音樂。');
+    }
+    const left = this.decodedBuffer.getChannelData(0);
+    const right =
+      this.decodedBuffer.numberOfChannels > 1 ? this.decodedBuffer.getChannelData(1) : left;
+
+    return exportProcessedWavBlob({
+      left,
+      right,
+      sampleRate: this.decodedBuffer.sampleRate,
+      startSec: params.startSec,
+      endSec: params.endSec,
+      semitones: params.semitones,
+      speedPercent: params.speedPercent,
+      onProgress: params.onProgress,
+    });
   }
 
   public async play(): Promise<void> {
@@ -362,6 +392,7 @@ export class AudioEngine {
 
   public dispose(): void {
     this.pause();
+    this.decodedBuffer = null;
     this.droneSynth?.dispose();
     this.metronomeEngine?.dispose();
     this.workletNode?.disconnect();

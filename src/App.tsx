@@ -4,7 +4,7 @@ import { AudioEngine, type WaveformData } from './audio/AudioEngine';
 import { configureAudioSession } from './audio/iosAudioUnlock';
 import { TabMetronome } from './components/TabMetronome';
 import { TabPractice } from './components/TabPractice';
-import { TabSettings } from './components/TabSettings';
+import { TabSettings, type ExportRequest } from './components/TabSettings';
 import { TopWaveformBar } from './components/TopWaveformBar';
 import { useWakeLock } from './hooks/useWakeLock';
 import {
@@ -365,6 +365,34 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleExportAudio = useCallback(
+    async (req: ExportRequest, onProgress: (percent: number) => void) => {
+      const engine = getEngine();
+      const startSec = req.applyAbRange ? settings.abA : 0;
+      const endSec = req.applyAbRange ? effectiveAbB : duration;
+      const semitones = req.applyPitch ? settings.semitones : 0;
+      const speedPercent = req.applySpeed ? settings.speed : 100;
+
+      const blob = await engine.exportAudio({
+        startSec,
+        endSec,
+        semitones,
+        speedPercent,
+        onProgress,
+      });
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = req.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    },
+    [getEngine, settings.abA, effectiveAbB, duration, settings.semitones, settings.speed]
+  );
+
   const handleClearCachedAudio = useCallback(async () => {
     const engine = getEngine();
     engine.clearTrack();
@@ -542,6 +570,12 @@ export const App: React.FC = () => {
             onMusicKeyChange={handleMusicKeyChange}
             semitones={settings.semitones}
             onSemitonesChange={(semitones) => setSettings((prev) => ({ ...prev, semitones }))}
+            speed={settings.speed}
+            duration={duration}
+            abA={settings.abA}
+            abB={effectiveAbB}
+            hasTrack={waveform !== null && duration > 0}
+            onExportAudio={handleExportAudio}
             cachedFileName={fileName}
             cachedFileSize={fileSize}
             onClearCachedAudio={handleClearCachedAudio}

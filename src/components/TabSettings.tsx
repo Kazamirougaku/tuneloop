@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Minus, Moon, Plus, RotateCcw, Sun, Trash2 } from 'lucide-react';
+import { Check, Download, Minus, Moon, Plus, RotateCcw, Sun, Trash2 } from 'lucide-react';
+import { buildExportFileName } from '../audio/AudioExporter';
 import type { KeyName, MusicMode, TongyinBase } from '../music/theory';
 import {
   calculateInstrumentHint,
@@ -9,6 +10,13 @@ import {
   STANDARD_12_KEYS,
 } from '../music/theory';
 import type { ThemeMode } from '../storage/settingsStore';
+
+export interface ExportRequest {
+  applyPitch: boolean;
+  applyAbRange: boolean;
+  applySpeed: boolean;
+  fileName: string;
+}
 
 interface TabSettingsProps {
   theme: ThemeMode;
@@ -25,6 +33,12 @@ interface TabSettingsProps {
   onMusicKeyChange: (key: KeyName | null) => void;
   semitones: number;
   onSemitonesChange: (semitones: number) => void;
+  speed: number;
+  duration: number;
+  abA: number;
+  abB: number;
+  hasTrack: boolean;
+  onExportAudio: (req: ExportRequest, onProgress: (percent: number) => void) => Promise<void>;
   cachedFileName: string | null;
   cachedFileSize: number | null;
   onClearCachedAudio: () => void;
@@ -35,6 +49,14 @@ function formatFileSize(bytes: number | null): string {
   if (!bytes || bytes <= 0) return '';
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const totalSec = Math.floor(sec);
+  const mins = Math.floor(totalSec / 60);
+  const remSec = totalSec % 60;
+  return `${mins}:${remSec < 10 ? '0' : ''}${remSec}`;
 }
 
 export const TabSettings: React.FC<TabSettingsProps> = ({
@@ -52,6 +74,12 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
   onMusicKeyChange,
   semitones,
   onSemitonesChange,
+  speed,
+  duration,
+  abA,
+  abB,
+  hasTrack,
+  onExportAudio,
   cachedFileName,
   cachedFileSize,
   onClearCachedAudio,
@@ -59,9 +87,63 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
 
+  // Export options & progress state
+  const [applyPitch, setApplyPitch] = useState(true);
+  const [applyAbRange, setApplyAbRange] = useState(true);
+  const [applySpeed, setApplySpeed] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportSuccess, setExportSuccess] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
   const instrumentHint = instrumentKey
     ? calculateInstrumentHint(scoreKey, instrumentKey, mode, tongyinBase)
     : null;
+
+  const exportRangeSec = hasTrack
+    ? applyAbRange
+      ? Math.max(0, abB - abA)
+      : duration
+    : 0;
+  const effectiveSpeed = applySpeed ? speed : 100;
+  const estimatedOutSec = exportRangeSec / (effectiveSpeed / 100);
+
+  const previewExportName = buildExportFileName({
+    originalFileName: cachedFileName,
+    applyPitch,
+    semitones,
+    applySpeed,
+    speedPercent: speed,
+    applyAbRange,
+    abA,
+    abB,
+    duration,
+  });
+
+  const handleExportClick = async () => {
+    if (!hasTrack || exporting) return;
+    setExporting(true);
+    setExportProgress(0);
+    setExportError(null);
+    setExportSuccess(null);
+
+    try {
+      await onExportAudio(
+        {
+          applyPitch,
+          applyAbRange,
+          applySpeed,
+          fileName: previewExportName,
+        },
+        (pct) => setExportProgress(pct)
+      );
+      setExportSuccess(`已匯出 ${previewExportName}`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : '匯出音訊失敗，請稍後再試。');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-3 px-3 py-3 max-w-2xl mx-auto w-full pb-6">
@@ -358,7 +440,182 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
         </div>
       </section>
 
-      {/* 3. System Settings */}
+      {/* 3. Export Processed Audio (Above System Settings) */}
+      <section
+        className="rounded-xl border p-3.5 flex flex-col gap-3"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>
+            匯出樂曲
+          </h2>
+          <span
+            className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            WAV 16-bit 離線轉檔
+          </span>
+        </div>
+
+        {/* Option 1: Apply Pitch Shift */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-col">
+            <span className="text-xs font-semibold">套用移調設定</span>
+            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              目前：{formatSignedSemitones(semitones)}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={applyPitch}
+            onClick={() => setApplyPitch((v) => !v)}
+            className="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+            style={{
+              backgroundColor: applyPitch ? 'var(--accent)' : 'var(--border-strong)',
+              justifyContent: applyPitch ? 'flex-end' : 'flex-start',
+            }}
+          >
+            <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+          </button>
+        </div>
+
+        {/* Option 2: Apply AB Range Trim */}
+        <div
+          className="flex items-center justify-between gap-2 pt-2.5 border-t"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex flex-col">
+            <span className="text-xs font-semibold">套用 AB 區間裁切</span>
+            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              {hasTrack
+                ? applyAbRange
+                  ? `區間 ${formatTime(abA)} – ${formatTime(abB)}（共 ${formatTime(abB - abA)}）`
+                  : `完整全曲 0:00 – ${formatTime(duration)}`
+                : '尚未匯入音訊檔案'}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={applyAbRange}
+            onClick={() => setApplyAbRange((v) => !v)}
+            className="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+            style={{
+              backgroundColor: applyAbRange ? 'var(--accent)' : 'var(--border-strong)',
+              justifyContent: applyAbRange ? 'flex-end' : 'flex-start',
+            }}
+          >
+            <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+          </button>
+        </div>
+
+        {/* Option 3: Optional Speed Scaling */}
+        <div
+          className="flex items-center justify-between gap-2 pt-2.5 border-t"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex flex-col">
+            <span className="text-xs font-semibold">同時套用播放速度</span>
+            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              目前：{speed}%（預設關閉，開啟可匯出慢速練習檔）
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={applySpeed}
+            onClick={() => setApplySpeed((v) => !v)}
+            className="w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0"
+            style={{
+              backgroundColor: applySpeed ? 'var(--accent)' : 'var(--border-strong)',
+              justifyContent: applySpeed ? 'flex-end' : 'flex-start',
+            }}
+          >
+            <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
+          </button>
+        </div>
+
+        {/* Output Preview & Export Action */}
+        <div
+          className="flex flex-col gap-2 pt-2.5 border-t"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          {hasTrack && (
+            <div
+              className="flex items-center justify-between gap-2 text-[11px] px-2.5 py-1.5 rounded-lg"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span className="truncate font-semibold" title={previewExportName}>
+                {previewExportName}
+              </span>
+              <span className="shrink-0 tabular-nums font-bold" style={{ color: 'var(--accent)' }}>
+                約 {formatTime(estimatedOutSec)}
+              </span>
+            </div>
+          )}
+
+          {exporting && (
+            <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+              <div
+                className="h-full transition-all duration-150"
+                style={{
+                  width: `${Math.max(5, exportProgress)}%`,
+                  backgroundColor: 'var(--accent)',
+                }}
+              />
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={!hasTrack || exporting}
+            onClick={handleExportClick}
+            className="w-full py-2.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 active:scale-98"
+            style={{
+              backgroundColor: 'var(--accent)',
+              borderColor: 'var(--accent)',
+              color: 'var(--accent-text)',
+            }}
+          >
+            <Download className="w-4 h-4" />
+            <span>
+              {!hasTrack
+                ? '請先於上方匯入音樂'
+                : exporting
+                  ? `正在處理音訊並匯出... ${exportProgress}%`
+                  : '匯出樂曲 (.wav)'}
+            </span>
+          </button>
+
+          {exportSuccess && (
+            <div
+              className="text-[11px] font-semibold flex items-center gap-1.5"
+              style={{ color: 'var(--wave-a)' }}
+            >
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{exportSuccess}</span>
+            </div>
+          )}
+
+          {exportError && (
+            <div className="text-[11px] font-semibold" style={{ color: 'var(--danger)' }}>
+              {exportError}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 4. System Settings */}
       <section
         className="rounded-xl border p-3.5 flex flex-col gap-3"
         style={{
