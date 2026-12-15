@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #f3f6fb;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eaf0f8;
+  --bg-header: #ffffff;
+  --border-subtle: #d8e2ef;
+  --border-strong: #b8c7dc;
+  --text-primary: #0f172a;
+  --text-secondary: #41526b;
+  --text-muted: #64748b;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: rgba(29, 78, 216, 0.11);
+  --accent-text: #ffffff;
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.12);
+  --wave-bg: #f8fafd;
+  --wave-grid: rgba(15, 23, 42, 0.06);
+  --wave-peak: #93c5fd;
+  --wave-rms: #1d4ed8;
+  --wave-playhead: #dc2626;
+  --wave-ab-fill: rgba(29, 78, 216, 0.13);
+  --wave-a: #059669;
+  --wave-b: #d97706;
+  --minimap-bg: #e6edf7;
+  --minimap-wave: #8aa7d1;
+  --minimap-viewport: rgba(29, 78, 216, 0.18);
+  --minimap-viewport-border: #1d4ed8;
+}
+
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --bg-app: #071122;
+  --bg-surface: #0d1c36;
+  --bg-elevated: #14284a;
+  --bg-header: #0a162c;
+  --border-subtle: #1c345c;
+  --border-strong: #2c4e82;
+  --text-primary: #e6f0ff;
+  --text-secondary: #9bb8dc;
+  --text-muted: #6d8db8;
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --accent-text: #041529;
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.16);
+  --wave-bg: #081529;
+  --wave-grid: rgba(148, 197, 255, 0.08);
+  --wave-peak: #23618c;
+  --wave-rms: #38bdf8;
+  --wave-playhead: #fb7185;
+  --wave-ab-fill: rgba(56, 189, 248, 0.14);
+  --wave-a: #34d399;
+  --wave-b: #fbbf24;
+  --minimap-bg: #0a1830;
+  --minimap-wave: #29507a;
+  --minimap-viewport: rgba(56, 189, 248, 0.2);
+  --minimap-viewport-border: #38bdf8;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family:
+    'Inter',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'Noto Sans TC',
+    'PingFang TC',
+    'Microsoft JhengHei',
+    sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Custom sleek range slider */
+input[type="range"].app-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+input[type="range"].app-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+}
+
+input[type="range"].app-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg-surface);
+  margin-top: -6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+input[type="range"].app-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+}
+
+input[type="range"].app-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg-surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Thin subtle scrollbar for tab content if needed */
+.thin-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 999px;
+}
