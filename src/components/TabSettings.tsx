@@ -13,6 +13,7 @@ import {
   SCORE_KEY_OPTIONS,
   STANDARD_12_KEYS,
 } from '../music/theory';
+import { MAX_AUDIO_HISTORY, type AudioHistorySummary } from '../storage/audioDb';
 import type { ThemeMode } from '../storage/settingsStore';
 
 export interface ExportRequest {
@@ -51,7 +52,7 @@ interface TabSettingsProps {
   hasTrack: boolean;
   onExportAudio: (req: ExportRequest, onProgress: (percent: number) => void) => Promise<void>;
   cachedFileName: string | null;
-  cachedFileSize: number | null;
+  audioHistory: AudioHistorySummary[];
   onClearCachedAudio: () => void;
   onResetAllSettings: () => void;
 }
@@ -92,7 +93,7 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
   hasTrack,
   onExportAudio,
   cachedFileName,
-  cachedFileSize,
+  audioHistory,
   onClearCachedAudio,
   onResetAllSettings,
 }) => {
@@ -704,22 +705,24 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
           </div>
         </div>
 
-        {/* Clear Cached Audio */}
+        {/* Clear Cached Audio History */}
         <div
           className="flex items-center justify-between gap-2 pt-2.5 border-t"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex flex-col min-w-0">
-            <span className="text-xs font-semibold">暫存音訊檔案</span>
+            <span className="text-xs font-semibold">暫存音訊紀錄（最多 {MAX_AUDIO_HISTORY} 筆）</span>
             <span className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-              {cachedFileName
-                ? `${cachedFileName}${cachedFileSize ? ` (${formatFileSize(cachedFileSize)})` : ''}`
+              {audioHistory.length > 0
+                ? `已保存 ${audioHistory.length} / ${MAX_AUDIO_HISTORY} 筆（共 ${formatFileSize(
+                    audioHistory.reduce((sum, item) => sum + (item.size || 0), 0)
+                  )}）`
                 : '目前無暫存音檔'}
             </span>
           </div>
           <button
             type="button"
-            disabled={!cachedFileName}
+            disabled={audioHistory.length === 0 && !cachedFileName}
             onClick={onClearCachedAudio}
             className="px-3 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1 shrink-0 disabled:opacity-40 active:scale-95"
             style={{
@@ -729,7 +732,7 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
             }}
           >
             <Trash2 className="w-3.5 h-3.5" />
-            清除快取
+            清除全部
           </button>
         </div>
 

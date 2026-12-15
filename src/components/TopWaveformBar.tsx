@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Crosshair,
   FolderOpen,
+  History,
   LocateFixed,
   Moon,
   Music2,
@@ -11,8 +12,10 @@ import {
   Repeat,
   Square,
   Sun,
+  Trash2,
 } from 'lucide-react';
 import type { WaveformData } from '../audio/AudioEngine';
+import { MAX_AUDIO_HISTORY, type AudioHistorySummary } from '../storage/audioDb';
 import type { ThemeMode } from '../storage/settingsStore';
 
 export type CursorMode = 'OFF' | 'A' | 'B';
@@ -21,6 +24,10 @@ interface TopWaveformBarProps {
   theme: ThemeMode;
   onThemeToggle: () => void;
   fileName: string | null;
+  currentTrackId: string | null;
+  audioHistory: AudioHistorySummary[];
+  onSelectHistoryTrack: (id: string) => void;
+  onDeleteHistoryTrack: (id: string) => void;
   loadingStatus: string | null;
   errorMessage: string | null;
   onDismissError: () => void;
@@ -52,6 +59,12 @@ function formatTime(sec: number): string {
   return `${mins}:${remSec < 10 ? '0' : ''}${remSec}`;
 }
 
+function formatSizeShort(bytes: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
@@ -60,6 +73,10 @@ export const TopWaveformBar: React.FC<TopWaveformBarProps> = ({
   theme,
   onThemeToggle,
   fileName,
+  currentTrackId,
+  audioHistory,
+  onSelectHistoryTrack,
+  onDeleteHistoryTrack,
   loadingStatus,
   errorMessage,
   onDismissError,
@@ -80,9 +97,11 @@ export const TopWaveformBar: React.FC<TopWaveformBarProps> = ({
   onAbLoopToggle,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const historyPopoverRef = useRef<HTMLDivElement | null>(null);
   const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [cursorMode, setCursorMode] = useState<CursorMode>('OFF');
   const [viewStart, setViewStart] = useState(0);
   const [viewEnd, setViewEnd] = useState(0);
@@ -111,6 +130,18 @@ export const TopWaveformBar: React.FC<TopWaveformBarProps> = ({
       : 0;
   const viewSpan = Math.max(0.01, effectiveViewEnd - effectiveViewStart);
   const currentZoom = effectiveDuration > 0 ? effectiveDuration / viewSpan : 1;
+
+  // Close history popover when clicking outside
+  useEffect(() => {
+    if (!historyOpen) return;
+    const handlePointerDownOutside = (e: PointerEvent) => {
+      if (historyPopoverRef.current && !historyPopoverRef.current.contains(e.target as Node)) {
+        setHistoryOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDownOutside);
+    return () => document.removeEventListener('pointerdown', handlePointerDownOutside);
+  }, [historyOpen]);
 
   // Reset viewport when track duration changes (new track loaded or cleared)
   useEffect(() => {
@@ -663,7 +694,7 @@ export const TopWaveformBar: React.FC<TopWaveformBarProps> = ({
     >
       <div className="max-w-2xl mx-auto w-full px-2.5 pt-1.5 pb-2 flex flex-col gap-1.5">
         {/* Row 1: Minimal Header Bar */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="relative flex items-center justify-between gap-1.5" ref={historyPopoverRef}>
           <div className="flex items-center gap-1.5 shrink-0">
             <Music2 className="w-4 h-4" style={{ color: 'var(--accent)' }} />
             <span className="text-sm font-extrabold tracking-tight">樂器練習</span>
@@ -683,20 +714,49 @@ export const TopWaveformBar: React.FC<TopWaveformBarProps> = ({
             }}
           />
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex-1 min-w-0 max-w-[260px] flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors active:scale-98"
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)',
-            }}
-            title={fileName ?? '匯入本機音訊檔案'}
-          >
-            <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-            <span className="truncate">{fileName ?? '匯入音樂'}</span>
-          </button>
+          <div className="flex-1 min-w-0 max-w-[260px] flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors active:scale-98"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+              title={fileName ?? '匯入本機音訊檔案'}
+            >
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+              <span className="truncate">{fileName ?? '匯入音樂'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((o) => !o)}
+              className="relative w-8 h-8 shrink-0 rounded-lg border flex items-center justify-center transition-colors active:scale-95"
+              style={{
+                backgroundColor: historyOpen ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                borderColor: historyOpen ? 'var(--accent)' : 'var(--border-subtle)',
+                color: historyOpen ? 'var(--accent)' : 'var(--text-primary)',
+              }}
+              aria-label={`最近匯入紀錄（${audioHistory.length} 筆）`}
+              aria-expanded={historyOpen}
+              title={`最近匯入紀錄（最多 ${MAX_AUDIO_HISTORY} 筆）`}
+            >
+              <History className="w-4 h-4" />
+              {audioHistory.length > 0 && (
+                <span
+                  className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-0.5 rounded-full text-[9px] font-extrabold flex items-center justify-center leading-none"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-text)',
+                  }}
+                >
+                  {audioHistory.length}
+                </span>
+              )}
+            </button>
+          </div>
 
           <button
             type="button"
@@ -712,6 +772,101 @@ export const TopWaveformBar: React.FC<TopWaveformBarProps> = ({
           >
             {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
           </button>
+
+          {/* Recent Audio History Popover */}
+          {historyOpen && (
+            <div
+              className="absolute left-0 right-0 top-full mt-1.5 rounded-xl border shadow-xl z-40 overflow-hidden"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-strong)',
+              }}
+            >
+              <div
+                className="flex items-center justify-between px-3 py-2 border-b"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>
+                  最近匯入的樂曲（{audioHistory.length}/{MAX_AUDIO_HISTORY}）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="text-[11px] font-bold px-2 py-0.5 rounded-md"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  + 匯入新檔
+                </button>
+              </div>
+
+              {audioHistory.length === 0 ? (
+                <div
+                  className="px-3 py-5 text-center text-xs"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  尚無歷史紀錄，點擊上方「匯入音樂」載入曲目後將自動保存最近 {MAX_AUDIO_HISTORY} 筆。
+                </div>
+              ) : (
+                <ul className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                  {audioHistory.map((item) => {
+                    const isCurrent = item.id === currentTrackId;
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5"
+                        style={{
+                          backgroundColor: isCurrent ? 'var(--accent-soft)' : 'transparent',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHistoryOpen(false);
+                            onSelectHistoryTrack(item.id);
+                          }}
+                          className="flex-1 min-w-0 text-left flex flex-col py-0.5"
+                        >
+                          <span
+                            className="text-xs font-bold truncate"
+                            style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-primary)' }}
+                          >
+                            {item.fileName}
+                          </span>
+                          <span
+                            className="text-[10px] tabular-nums"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {formatSizeShort(item.size)}
+                            {isCurrent ? ' · 目前載入' : ''}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteHistoryTrack(item.id);
+                          }}
+                          className="w-7 h-7 shrink-0 rounded-md flex items-center justify-center opacity-70 hover:opacity-100 active:scale-95"
+                          style={{ color: 'var(--danger)' }}
+                          aria-label={`從歷史移除 ${item.fileName}`}
+                          title="移除此筆紀錄"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Row 2: 1-Line Transposition Status Banner (Clicks to Tab 3) */}

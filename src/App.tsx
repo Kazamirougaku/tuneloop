@@ -12,7 +12,16 @@ import {
   formatTranspositionBanner,
   type KeyName,
 } from './music/theory';
-import { clearAudioTrack, loadAudioTrack, saveAudioTrack } from './storage/audioDb';
+import {
+  clearAllAudioTracks,
+  deleteAudioTrack,
+  listAudioHistory,
+  loadAudioTrackById,
+  loadLatestAudioTrack,
+  saveAudioTrack,
+  updateTrackMetadata,
+  type AudioHistorySummary,
+} from './storage/audioDb';
 import {
   clearStoredSettings,
   getDefaultSettings,
@@ -34,9 +43,10 @@ export const App: React.FC = () => {
   const [dronePlaying, setDronePlaying] = useState(false);
   const [metronomeRunning, setMetronomeRunning] = useState(false);
 
-  // Track metadata & status
+  // Track metadata & 5-track history status
+  const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
+  const [audioHistory, setAudioHistory] = useState<AudioHistorySummary[]>([]);
   const [fileName, setFileName] = useState<string | null>(null);
-  const [fileSize, setFileSize] = useState<number | null>(null);
   const [loadingStatus, setLoadingStatus] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -75,7 +85,11 @@ export const App: React.FC = () => {
 
     let cancelled = false;
     (async () => {
-      const cached = await loadAudioTrack();
+      const historyList = await listAudioHistory();
+      if (cancelled) return;
+      setAudioHistory(historyList);
+
+      const cached = await loadLatestAudioTrack();
       if (cancelled || !cached) return;
       try {
         setLoadingStatus('正在還原上次匯入的音訊...');
@@ -89,17 +103,22 @@ export const App: React.FC = () => {
         if (cancelled) return;
         setWaveform(wf);
         setDuration(wf.duration);
+        setCurrentTrackId(cached.id);
         setFileName(cached.fileName);
-        setFileSize(cached.size);
 
-        // Clamp restored A/B points to track duration
+        // Clamp restored A/B points (prefer per-track metadata, fall back to saved settings)
         setSettings((prev) => {
-          const validA = Math.max(0, Math.min(wf.duration, prev.abA));
+          const rawA = cached.abA ?? prev.abA;
+          const rawB = cached.abB !== undefined ? cached.abB : prev.abB;
+          const validA = Math.max(0, Math.min(wf.duration, rawA));
           const validB =
-            prev.abB !== null && prev.abB > validA && prev.abB <= wf.duration
-              ? prev.abB
-              : wf.duration;
-          return { ...prev, abA: validA, abB: validB };
+            rawB !== null && rawB > validA && rawB <= wf.duration ? rawB : wf.duration;
+          return {
+            ...prev,
+            abA: validA,
+            abB: validB,
+            abLoopEnabled: cached.abLoopEnabled ?? prev.abLoopEnabled,
+          };
         });
       } catch {
         // Silently ignore corrupted cached file
@@ -139,6 +158,19 @@ export const App: React.FC = () => {
     if (!engine || duration <= 0) return;
     engine.setLoop(settings.abLoopEnabled, settings.abA, effectiveAbB);
   }, [duration, settings.abLoopEnabled, settings.abA, effectiveAbB]);
+
+  // Persist per-track AB loop points to IndexedDB history metadata
+  useEffect(() => {
+    if (!currentTrackId || duration <= 0) return;
+    const timer = window.setTimeout(() => {
+      void updateTrackMetadata(currentTrackId, {
+        abA: settings.abA,
+        abB: effectiveAbB,
+        abLoopEnabled: settings.abLoopEnabled,
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [currentTrackId, duration, settings.abA, effectiveAbB, settings.abLoopEnabled]);
 
   // Sync Drone parameters
   useEffect(() => {
@@ -194,7 +226,6 @@ export const App: React.FC = () => {
         setDuration(wf.duration);
         setCurrentTime(0);
         setFileName(file.name);
-        setFileSize(file.size);
 
         setSettings((prev) => ({
           ...prev,
@@ -203,7 +234,13 @@ export const App: React.FC = () => {
           abLoopEnabled: false,
         }));
 
-        const saveResult = await saveAudioTrack(file, file.name);
+        const saveResult = await saveAudioTrack(file, file.name, {
+          abA: 0,
+          abB: wf.duration,
+          abLoopEnabled: false,
+        });
+        setCurrentTrackId(saveResult.id);
+        setAudioHistory(saveResult.history);
         if (!saveResult.saved && saveResult.error) {
           setErrorMessage(saveResult.error);
         }
@@ -218,6 +255,78 @@ export const App: React.FC = () => {
       }
     },
     [getEngine]
+  );
+
+  const handleSelectHistoryTrack = useCallback(
+    async (id: string) => {
+      if (id === currentTrackId) return;
+      const engine = getEngine();
+      engine.pause();
+      setErrorMessage(null);
+      setLoadingStatus('正在從歷史紀錄載入音訊...');
+
+      try {
+        await engine.unlock();
+        const record = await loadAudioTrackById(id);
+        if (!record) {
+          setErrorMessage('找不到該筆暫存音訊紀錄，可能已被清除。');
+          setAudioHistory(await listAudioHistory());
+          return;
+        }
+
+        const { waveform: wf } = await engine.loadAudioBlob(record.blob, record.fileName, (msg) =>
+          setLoadingStatus(msg)
+        );
+        setWaveform(wf);
+        setDuration(wf.duration);
+        setCurrentTime(0);
+        setCurrentTrackId(record.id);
+        setFileName(record.fileName);
+
+        const validA = Math.max(0, Math.min(wf.duration, record.abA ?? 0));
+        const validB =
+          record.abB !== null &&
+          record.abB !== undefined &&
+          record.abB > validA &&
+          record.abB <= wf.duration
+            ? record.abB
+            : wf.duration;
+
+        setSettings((prev) => ({
+          ...prev,
+          abA: validA,
+          abB: validB,
+          abLoopEnabled: record.abLoopEnabled ?? false,
+        }));
+
+        const updatedHistory = await updateTrackMetadata(record.id, { updatedAt: Date.now() });
+        setAudioHistory(updatedHistory);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '無法載入歷史音訊檔案。';
+        setErrorMessage(msg);
+      } finally {
+        setLoadingStatus(null);
+      }
+    },
+    [currentTrackId, getEngine]
+  );
+
+  const handleDeleteHistoryTrack = useCallback(
+    async (id: string) => {
+      const updated = await deleteAudioTrack(id);
+      setAudioHistory(updated);
+      if (id === currentTrackId) {
+        const engine = getEngine();
+        engine.clearTrack();
+        setWaveform(null);
+        setDuration(0);
+        setCurrentTime(0);
+        setCurrentTrackId(null);
+        setFileName(null);
+        setSettings((prev) => ({ ...prev, abA: 0, abB: null, abLoopEnabled: false }));
+      }
+    },
+    [currentTrackId, getEngine]
   );
 
   const handlePlayPause = useCallback(async () => {
@@ -397,12 +506,13 @@ export const App: React.FC = () => {
   const handleClearCachedAudio = useCallback(async () => {
     const engine = getEngine();
     engine.clearTrack();
-    await clearAudioTrack();
+    await clearAllAudioTracks();
     setWaveform(null);
     setDuration(0);
     setCurrentTime(0);
+    setCurrentTrackId(null);
+    setAudioHistory([]);
     setFileName(null);
-    setFileSize(null);
     setSettings((prev) => ({ ...prev, abA: 0, abB: null, abLoopEnabled: false }));
   }, [getEngine]);
 
@@ -472,6 +582,10 @@ export const App: React.FC = () => {
           }))
         }
         fileName={fileName}
+        currentTrackId={currentTrackId}
+        audioHistory={audioHistory}
+        onSelectHistoryTrack={handleSelectHistoryTrack}
+        onDeleteHistoryTrack={handleDeleteHistoryTrack}
         loadingStatus={loadingStatus}
         errorMessage={errorMessage}
         onDismissError={() => setErrorMessage(null)}
@@ -578,7 +692,7 @@ export const App: React.FC = () => {
             hasTrack={waveform !== null && duration > 0}
             onExportAudio={handleExportAudio}
             cachedFileName={fileName}
-            cachedFileSize={fileSize}
+            audioHistory={audioHistory}
             onClearCachedAudio={handleClearCachedAudio}
             onResetAllSettings={handleResetAllSettings}
           />
