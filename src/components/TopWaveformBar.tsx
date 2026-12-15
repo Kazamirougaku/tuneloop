@@ -505,6 +505,10 @@ export const TopWaveformBar: React.FC<TopWaveformBarProps> = ({
     if (activePointersRef.current.size === 1) {
       const t = clientXToMainTime(e.clientX);
       if (cursorMode === 'OFF') {
+        if (abLoopEnabled && (t < abA || t > abB)) {
+          dragModeRef.current = 'none';
+          return;
+        }
         dragModeRef.current = 'seek';
         onSeek(t);
       } else if (cursorMode === 'A') {
@@ -540,7 +544,7 @@ export const TopWaveformBar: React.FC<TopWaveformBarProps> = ({
     if (activePointersRef.current.size === 1 && dragModeRef.current !== 'none') {
       const t = clientXToMainTime(e.clientX);
       if (dragModeRef.current === 'seek') {
-        onSeek(t);
+        onSeek(abLoopEnabled ? clamp(t, abA, abB) : t);
       } else {
         applyMarkerMove(dragModeRef.current, t);
       }

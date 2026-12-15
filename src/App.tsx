@@ -236,10 +236,13 @@ export const App: React.FC = () => {
 
   const handleSeek = useCallback(
     (timeSec: number) => {
+      if (settings.abLoopEnabled && (timeSec < settings.abA || timeSec > effectiveAbB)) {
+        return;
+      }
       const engine = getEngine();
       engine.seek(timeSec);
     },
-    [getEngine]
+    [getEngine, settings.abLoopEnabled, settings.abA, effectiveAbB]
   );
 
   const handleAbChange = useCallback(
