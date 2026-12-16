@@ -311,32 +311,6 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
             </select>
           </label>
 
-          {/* Instrument Key I */}
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
-              樂器調性 (I)
-            </span>
-            <select
-              value={instrumentKey ?? ''}
-              onChange={(e) =>
-                onInstrumentKeyChange(e.target.value ? (e.target.value as KeyName) : null)
-              }
-              className="rounded-lg border px-2.5 py-2 text-sm font-bold focus:outline-none"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-strong)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="">跟隨樂譜 ({formatKeyLabel(scoreKey, mode)})</option>
-              {STANDARD_12_KEYS.map((k) => (
-                <option key={k} value={k}>
-                  {formatKeyWithMinor(k, mode)}
-                </option>
-              ))}
-            </select>
-          </label>
-
           {/* Music Reference Key M */}
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
@@ -362,9 +336,35 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
               ))}
             </select>
           </label>
+
+          {/* Instrument Key I */}
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              樂器調性 (I)
+            </span>
+            <select
+              value={instrumentKey ?? ''}
+              onChange={(e) =>
+                onInstrumentKeyChange(e.target.value ? (e.target.value as KeyName) : null)
+              }
+              className="rounded-lg border px-2.5 py-2 text-sm font-bold focus:outline-none"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-strong)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <option value="">跟隨樂譜 ({formatKeyLabel(scoreKey, mode)})</option>
+              {STANDARD_12_KEYS.map((k) => (
+                <option key={k} value={k}>
+                  {formatKeyWithMinor(k, mode)}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
-        {/* Manual Pitch Shift ±12 & Octave Controls */}
+        {/* Manual Pitch Shift ±12 & Relative Octave Controls */}
         <div
           className="flex flex-col gap-2 pt-2.5 border-t"
           style={{ borderColor: 'var(--border-subtle)' }}
@@ -395,20 +395,23 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
           <div className="grid grid-cols-[1.35fr_0.75fr_1fr_0.75fr_1.35fr] gap-1.5">
             <button
               type="button"
-              onClick={() => onSemitonesChange(-12)}
-              className="py-1.5 px-1 rounded-lg text-[11px] font-bold border whitespace-nowrap active:scale-95"
+              disabled={semitones - 12 < -12}
+              onClick={() => onSemitonesChange(semitones - 12)}
+              className="py-1.5 px-1 rounded-lg text-[11px] font-bold border whitespace-nowrap disabled:opacity-35 active:scale-95"
               style={{
-                backgroundColor: semitones === -12 ? 'var(--accent)' : 'var(--bg-elevated)',
-                borderColor: semitones === -12 ? 'var(--accent)' : 'var(--border-subtle)',
-                color: semitones === -12 ? 'var(--accent-text)' : 'var(--text-primary)',
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
               }}
+              title="以目前設定再降 12 半音（低八度）"
             >
               降八度 -12
             </button>
             <button
               type="button"
+              disabled={semitones <= -12}
               onClick={() => onSemitonesChange(Math.max(-12, semitones - 1))}
-              className="py-1.5 px-1 rounded-lg text-xs font-bold border flex items-center justify-center gap-0.5 whitespace-nowrap active:scale-95"
+              className="py-1.5 px-1 rounded-lg text-xs font-bold border flex items-center justify-center gap-0.5 whitespace-nowrap disabled:opacity-35 active:scale-95"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
@@ -431,8 +434,9 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
             </button>
             <button
               type="button"
+              disabled={semitones >= 12}
               onClick={() => onSemitonesChange(Math.min(12, semitones + 1))}
-              className="py-1.5 px-1 rounded-lg text-xs font-bold border flex items-center justify-center gap-0.5 whitespace-nowrap active:scale-95"
+              className="py-1.5 px-1 rounded-lg text-xs font-bold border flex items-center justify-center gap-0.5 whitespace-nowrap disabled:opacity-35 active:scale-95"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
@@ -443,13 +447,15 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onSemitonesChange(12)}
-              className="py-1.5 px-1 rounded-lg text-[11px] font-bold border whitespace-nowrap active:scale-95"
+              disabled={semitones + 12 > 12}
+              onClick={() => onSemitonesChange(semitones + 12)}
+              className="py-1.5 px-1 rounded-lg text-[11px] font-bold border whitespace-nowrap disabled:opacity-35 active:scale-95"
               style={{
-                backgroundColor: semitones === 12 ? 'var(--accent)' : 'var(--bg-elevated)',
-                borderColor: semitones === 12 ? 'var(--accent)' : 'var(--border-subtle)',
-                color: semitones === 12 ? 'var(--accent-text)' : 'var(--text-primary)',
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
               }}
+              title="以目前設定再升 12 半音（高八度）"
             >
               升八度 +12
             </button>
