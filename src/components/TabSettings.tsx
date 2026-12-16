@@ -9,6 +9,7 @@ import type { KeyName, MusicMode, TongyinBase } from '../music/theory';
 import {
   calculateInstrumentHint,
   formatKeyLabel,
+  formatKeyWithMinor,
   formatSignedSemitones,
   SCORE_KEY_OPTIONS,
   STANDARD_12_KEYS,
@@ -270,8 +271,8 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
             borderColor: 'var(--accent)',
           }}
         >
-          <div className="flex items-center justify-between gap-2 text-xs font-bold" style={{ color: 'var(--accent)' }}>
-            <span>樂譜：{formatKeyLabel(scoreKey, mode)}</span>
+          <div className="flex items-center justify-between gap-2 text-xs font-bold flex-wrap" style={{ color: 'var(--accent)' }}>
+            <span>樂譜：{formatKeyWithMinor(scoreKey, mode)}</span>
             <span>音樂移調：{formatSignedSemitones(semitones)}</span>
           </div>
           {instrumentHint ? (
@@ -279,8 +280,8 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
               {instrumentHint.label}
             </div>
           ) : (
-            <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              選擇「樂器調性」可即時顯示{mode === 'chinese' ? '筒音作 X 提示' : '移調樂器記譜調性'}
+            <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              樂器跟隨樂譜（指法 1 = {scoreKey}）｜ 長音對齊 {formatKeyLabel(scoreKey, mode)}
             </div>
           )}
         </div>
@@ -304,7 +305,7 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
             >
               {SCORE_KEY_OPTIONS.map((k) => (
                 <option key={k} value={k}>
-                  {formatKeyLabel(k, mode)}
+                  {formatKeyWithMinor(k, mode)}
                 </option>
               ))}
             </select>
@@ -327,10 +328,10 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="">無（不指定）</option>
+              <option value="">跟隨樂譜 ({formatKeyLabel(scoreKey, mode)})</option>
               {STANDARD_12_KEYS.map((k) => (
                 <option key={k} value={k}>
-                  {mode === 'chinese' ? `${k} 調樂器` : `${k} 調 (${k})`}
+                  {formatKeyWithMinor(k, mode)}
                 </option>
               ))}
             </select>
@@ -353,10 +354,10 @@ export const TabSettings: React.FC<TabSettingsProps> = ({
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="">無（手動移調）</option>
+              <option value="">跟隨樂譜（原調 0 半音）</option>
               {STANDARD_12_KEYS.map((k) => (
                 <option key={k} value={k}>
-                  {formatKeyLabel(k, mode)}
+                  {formatKeyWithMinor(k, mode)}
                 </option>
               ))}
             </select>

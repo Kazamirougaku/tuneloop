@@ -1,7 +1,12 @@
 import React from 'react';
-import { Minus, Plus, Power, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import type { KeyName, MusicMode } from '../music/theory';
-import { getA4Frequency, getPitchInfo } from '../music/theory';
+import {
+  formatKeyLabel,
+  getA4Frequency,
+  getDroneScalePitches,
+  KEY_PITCH_CLASS,
+} from '../music/theory';
 import type { DroneTone } from '../storage/settingsStore';
 import { PitchLabel } from './PitchLabel';
 
@@ -16,14 +21,14 @@ const DRONE_TONES: readonly { id: DroneTone; label: string }[] = [
 interface TabPracticeProps {
   mode: MusicMode;
   scoreKey: KeyName;
+  instrumentKey: KeyName | null;
   speed: number;
   onSpeedChange: (speed: number) => void;
-  dronePlaying: boolean;
-  onDroneToggle: () => void;
   droneTone: DroneTone;
   onDroneToneChange: (tone: DroneTone) => void;
-  droneMidi: number;
-  onDroneMidiSelect: (midi: number) => void;
+  droneOctaveOffset: number;
+  activeDroneDegree: number | null;
+  onDroneDegreeToggle: (degree: number) => void;
   onDroneOctaveShift: (deltaOctaves: -1 | 1) => void;
   a4CentsOffset: number;
   onA4CentsChange: (cents: number) => void;
@@ -40,14 +45,14 @@ interface TabPracticeProps {
 export const TabPractice: React.FC<TabPracticeProps> = ({
   mode,
   scoreKey,
+  instrumentKey,
   speed,
   onSpeedChange,
-  dronePlaying,
-  onDroneToggle,
   droneTone,
   onDroneToneChange,
-  droneMidi,
-  onDroneMidiSelect,
+  droneOctaveOffset,
+  activeDroneDegree,
+  onDroneDegreeToggle,
   onDroneOctaveShift,
   a4CentsOffset,
   onA4CentsChange,
@@ -60,13 +65,21 @@ export const TabPractice: React.FC<TabPracticeProps> = ({
   onDroneVolumeChange,
   onDroneMuteToggle,
 }) => {
-  const currentOctave = Math.floor(droneMidi / 12) - 1;
-  const octaveBaseMidi = (currentOctave + 1) * 12;
-  const selectedPitch = getPitchInfo(droneMidi, scoreKey, a4CentsOffset);
+  // Drone scale aligns to Instrument Key (defaults to Score Key when instrument follows score)
+  const droneKey = instrumentKey ?? scoreKey;
+  const scalePitches = getDroneScalePitches(droneKey, droneOctaveOffset, a4CentsOffset);
+  const playingPitch =
+    activeDroneDegree !== null ? scalePitches[activeDroneDegree] ?? null : null;
   const a4Hz = getA4Frequency(a4CentsOffset);
 
-  const canShiftDown = droneMidi - 12 >= 36;
-  const canShiftUp = droneMidi + 12 <= 96;
+  const hasSeparateScoreTonic =
+    instrumentKey !== null && KEY_PITCH_CLASS[instrumentKey] !== KEY_PITCH_CLASS[scoreKey];
+  const scoreTonicDegree = hasSeparateScoreTonic
+    ? (KEY_PITCH_CLASS[scoreKey] - KEY_PITCH_CLASS[droneKey] + 12) % 12
+    : -1;
+
+  const canShiftDown = droneOctaveOffset > -2;
+  const canShiftUp = droneOctaveOffset < 2;
 
   return (
     <div className="flex flex-col gap-2 px-2.5 py-2 h-full justify-between max-w-2xl mx-auto w-full">
@@ -159,7 +172,7 @@ export const TabPractice: React.FC<TabPracticeProps> = ({
         </div>
       </section>
 
-      {/* 2. Drone Player Card */}
+      {/* 2. Drone Player Card (No separate power button; tap pitch directly to play/stop; Button 1 is always 1/Do) */}
       <section
         className="rounded-xl border px-3 py-2 flex flex-col gap-1.5"
         style={{
@@ -167,22 +180,16 @@ export const TabPractice: React.FC<TabPracticeProps> = ({
           borderColor: 'var(--border-subtle)',
         }}
       >
-        {/* Drone Header: Power + Tones + Octave */}
-        <div className="flex items-center justify-between gap-1.5 flex-wrap">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onDroneToggle}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all active:scale-95"
-              style={{
-                backgroundColor: dronePlaying ? 'var(--accent)' : 'var(--bg-elevated)',
-                borderColor: dronePlaying ? 'var(--accent)' : 'var(--border-subtle)',
-                color: dronePlaying ? 'var(--accent-text)' : 'var(--text-primary)',
-              }}
+        {/* Drone Header: Label + Tones + Octave Shift */}
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className="text-xs font-semibold shrink-0"
+              style={{ color: 'var(--text-secondary)' }}
+              title={`長音唱名對齊：${formatKeyLabel(droneKey, mode)}`}
             >
-              <Power className="w-3.5 h-3.5" />
-              <span>長音</span>
-            </button>
+              長音
+            </span>
 
             <div
               className="flex rounded-lg p-0.5 border"
@@ -198,7 +205,7 @@ export const TabPractice: React.FC<TabPracticeProps> = ({
                     key={t.id}
                     type="button"
                     onClick={() => onDroneToneChange(t.id)}
-                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors"
+                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap"
                     style={{
                       backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
                       color: active ? 'var(--accent)' : 'var(--text-secondary)',
@@ -211,7 +218,7 @@ export const TabPractice: React.FC<TabPracticeProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               disabled={!canShiftDown}
@@ -241,38 +248,29 @@ export const TabPractice: React.FC<TabPracticeProps> = ({
           </div>
         </div>
 
-        {/* 12 Mini Pitch Buttons (6 x 2 grid) */}
+        {/* 12 Mini Pitch Buttons (6 x 2 grid; Button 0 is ALWAYS tonic 1/Do of instrument key) */}
         <div className="grid grid-cols-6 gap-1">
-          {Array.from({ length: 12 }).map((_, pc) => {
-            const midi = octaveBaseMidi + pc;
-            const outOfRange = midi < 36 || midi > 96;
-            const info = getPitchInfo(midi, scoreKey, a4CentsOffset);
-            const isSelected = midi === droneMidi;
-            const isActivePlaying = isSelected && dronePlaying;
+          {scalePitches.map((info, deg) => {
+            const isActivePlaying = activeDroneDegree === deg;
+            const isScoreTonic = deg === scoreTonicDegree;
 
             return (
               <button
-                key={pc}
+                key={deg}
                 type="button"
-                disabled={outOfRange}
-                onClick={() => onDroneMidiSelect(midi)}
-                className="relative rounded-lg border py-1 px-0.5 flex items-center justify-center transition-all active:scale-95 disabled:opacity-25"
+                onClick={() => onDroneDegreeToggle(deg)}
+                aria-pressed={isActivePlaying}
+                className="relative rounded-lg border py-1 px-0.5 flex items-center justify-center transition-all active:scale-95"
                 style={{
-                  backgroundColor: isActivePlaying
+                  backgroundColor: isActivePlaying ? 'var(--accent)' : 'var(--bg-elevated)',
+                  borderColor: isActivePlaying
                     ? 'var(--accent)'
-                    : isSelected
-                      ? 'var(--accent-soft)'
-                      : 'var(--bg-elevated)',
-                  borderColor: isSelected
-                    ? 'var(--accent)'
-                    : info.isTonic
-                      ? 'var(--border-strong)'
-                      : 'var(--border-subtle)',
-                  color: isActivePlaying
-                    ? 'var(--accent-text)'
-                    : isSelected
-                      ? 'var(--accent)'
-                      : 'var(--text-primary)',
+                    : isScoreTonic
+                      ? 'var(--wave-a)'
+                      : info.isTonic
+                        ? 'var(--border-strong)'
+                        : 'var(--border-subtle)',
+                  color: isActivePlaying ? 'var(--accent-text)' : 'var(--text-primary)',
                 }}
               >
                 {info.isTonic && (
@@ -281,7 +279,16 @@ export const TabPractice: React.FC<TabPracticeProps> = ({
                     style={{
                       backgroundColor: isActivePlaying ? 'var(--accent-text)' : 'var(--accent)',
                     }}
-                    title="主音"
+                    title={`樂器主音 (${formatKeyLabel(droneKey, mode)})`}
+                  />
+                )}
+                {isScoreTonic && (
+                  <span
+                    className="absolute top-0.5 left-0.5 w-1.5 h-1.5 rounded-full"
+                    style={{
+                      backgroundColor: isActivePlaying ? 'var(--accent-text)' : 'var(--wave-a)',
+                    }}
+                    title={`樂譜主音 (${formatKeyLabel(scoreKey, mode)})`}
                   />
                 )}
                 <PitchLabel pitch={info} mode={mode} compact />
@@ -293,19 +300,25 @@ export const TabPractice: React.FC<TabPracticeProps> = ({
         {/* Reference A4 Pitch Fine-Tune Bar (±50 cents) */}
         <div className="flex flex-col gap-1 pt-0.5">
           <div className="flex items-center justify-between text-[11px] tabular-nums">
-            <div className="flex items-center gap-1.5">
-              <span style={{ color: 'var(--text-secondary)' }}>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="shrink-0" style={{ color: 'var(--text-secondary)' }}>
                 A4 = <strong style={{ color: 'var(--text-primary)' }}>{a4Hz.toFixed(1)} Hz</strong>
               </span>
               <span style={{ color: 'var(--text-muted)' }}>|</span>
-              <span style={{ color: 'var(--accent)' }} className="font-semibold">
-                {selectedPitch.absoluteNoteName} {selectedPitch.frequency.toFixed(1)} Hz
-              </span>
+              {playingPitch ? (
+                <span style={{ color: 'var(--accent)' }} className="font-semibold truncate">
+                  {playingPitch.absoluteNoteName} {playingPitch.frequency.toFixed(1)} Hz
+                </span>
+              ) : (
+                <span style={{ color: 'var(--text-muted)' }} className="truncate">
+                  {formatKeyLabel(droneKey, mode)}・點擊發聲
+                </span>
+              )}
             </div>
             <button
               type="button"
               onClick={() => onA4CentsChange(0)}
-              className="flex items-center gap-0.5 font-semibold px-1.5 py-0.5 rounded transition-colors"
+              className="flex items-center gap-0.5 font-semibold px-1.5 py-0.5 rounded transition-colors shrink-0"
               style={{
                 backgroundColor: a4CentsOffset === 0 ? 'transparent' : 'var(--accent-soft)',
                 color: a4CentsOffset === 0 ? 'var(--text-muted)' : 'var(--accent)',

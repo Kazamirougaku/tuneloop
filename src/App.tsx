@@ -10,6 +10,7 @@ import { useWakeLock } from './hooks/useWakeLock';
 import {
   calculateAutoSemitoneShift,
   formatTranspositionBanner,
+  KEY_PITCH_CLASS,
   type KeyName,
 } from './music/theory';
 import {
@@ -40,8 +41,9 @@ export const App: React.FC = () => {
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [musicPlaying, setMusicPlaying] = useState(false);
-  const [dronePlaying, setDronePlaying] = useState(false);
+  const [activeDroneDegree, setActiveDroneDegree] = useState<number | null>(null);
   const [metronomeRunning, setMetronomeRunning] = useState(false);
+  const dronePlaying = activeDroneDegree !== null;
 
   // Track metadata & 5-track history status
   const [currentTrackId, setCurrentTrackId] = useState<string | null>(null);
@@ -172,19 +174,25 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [currentTrackId, duration, settings.abA, effectiveAbB, settings.abLoopEnabled]);
 
-  // Sync Drone parameters
+  // Active drone key aligns to Instrument Key (defaults to Score Key)
+  const droneKey = settings.instrumentKey ?? settings.scoreKey;
+  const activeDroneMidi =
+    activeDroneDegree !== null
+      ? 60 + KEY_PITCH_CLASS[droneKey] + settings.droneOctaveOffset * 12 + activeDroneDegree
+      : null;
+
+  // Sync Drone parameters while active
   useEffect(() => {
     const engine = engineRef.current;
-    if (!engine || !dronePlaying) return;
+    if (!engine || activeDroneMidi === null) return;
     const drone = engine.getDrone();
     drone.setTone(settings.droneTone);
-    drone.setPitch(settings.droneMidi, settings.a4CentsOffset);
+    drone.setPitch(activeDroneMidi, settings.a4CentsOffset);
     drone.setVolume(settings.droneVolume);
     drone.setMuted(settings.droneMuted);
   }, [
-    dronePlaying,
+    activeDroneMidi,
     settings.droneTone,
-    settings.droneMidi,
     settings.a4CentsOffset,
     settings.droneVolume,
     settings.droneMuted,
@@ -367,57 +375,43 @@ export const App: React.FC = () => {
     setSettings((prev) => ({ ...prev, abLoopEnabled: !prev.abLoopEnabled }));
   }, []);
 
-  const startDroneWithCurrentSettings = useCallback(
-    async (midiOverride?: number) => {
+  const handleDroneDegreeToggle = useCallback(
+    async (degree: number) => {
       const engine = getEngine();
+      if (activeDroneDegree === degree) {
+        engine.getDrone().stop();
+        setActiveDroneDegree(null);
+        return;
+      }
+
       await engine.unlock();
+      const targetMidi =
+        60 + KEY_PITCH_CLASS[droneKey] + settings.droneOctaveOffset * 12 + degree;
       const drone = engine.getDrone();
       drone.setTone(settings.droneTone);
-      drone.setPitch(midiOverride ?? settings.droneMidi, settings.a4CentsOffset);
+      drone.setPitch(targetMidi, settings.a4CentsOffset);
       drone.setVolume(settings.droneVolume);
       drone.setMuted(settings.droneMuted);
       drone.start();
-      setDronePlaying(true);
+      setActiveDroneDegree(degree);
     },
     [
+      activeDroneDegree,
+      droneKey,
       getEngine,
+      settings.droneOctaveOffset,
       settings.droneTone,
-      settings.droneMidi,
       settings.a4CentsOffset,
       settings.droneVolume,
       settings.droneMuted,
     ]
   );
 
-  const handleDroneToggle = useCallback(async () => {
-    const engine = getEngine();
-    if (dronePlaying) {
-      engine.getDrone().stop();
-      setDronePlaying(false);
-    } else {
-      await startDroneWithCurrentSettings();
-    }
-  }, [getEngine, dronePlaying, startDroneWithCurrentSettings]);
-
-  const handleDroneMidiSelect = useCallback(
-    async (midi: number) => {
-      const clamped = Math.max(36, Math.min(96, midi));
-      if (dronePlaying && settings.droneMidi === clamped) {
-        getEngine().getDrone().stop();
-        setDronePlaying(false);
-        return;
-      }
-      setSettings((prev) => ({ ...prev, droneMidi: clamped }));
-      await startDroneWithCurrentSettings(clamped);
-    },
-    [dronePlaying, settings.droneMidi, getEngine, startDroneWithCurrentSettings]
-  );
-
   const handleDroneOctaveShift = useCallback((deltaOctaves: -1 | 1) => {
     setSettings((prev) => {
-      const next = prev.droneMidi + deltaOctaves * 12;
-      if (next < 36 || next > 96) return prev;
-      return { ...prev, droneMidi: next };
+      const next = prev.droneOctaveOffset + deltaOctaves;
+      if (next < -2 || next > 2) return prev;
+      return { ...prev, droneOctaveOffset: next };
     });
   }, []);
 
@@ -520,7 +514,7 @@ export const App: React.FC = () => {
     const engine = getEngine();
     if (dronePlaying) {
       engine.getDrone().stop();
-      setDronePlaying(false);
+      setActiveDroneDegree(null);
     }
     if (metronomeRunning) {
       engine.getMetronome().stop();
@@ -612,14 +606,14 @@ export const App: React.FC = () => {
           <TabPractice
             mode={settings.mode}
             scoreKey={settings.scoreKey}
+            instrumentKey={settings.instrumentKey}
             speed={settings.speed}
             onSpeedChange={(speed) => setSettings((prev) => ({ ...prev, speed }))}
-            dronePlaying={dronePlaying}
-            onDroneToggle={handleDroneToggle}
             droneTone={settings.droneTone}
             onDroneToneChange={(droneTone) => setSettings((prev) => ({ ...prev, droneTone }))}
-            droneMidi={settings.droneMidi}
-            onDroneMidiSelect={handleDroneMidiSelect}
+            droneOctaveOffset={settings.droneOctaveOffset}
+            activeDroneDegree={activeDroneDegree}
+            onDroneDegreeToggle={handleDroneDegreeToggle}
             onDroneOctaveShift={handleDroneOctaveShift}
             a4CentsOffset={settings.a4CentsOffset}
             onA4CentsChange={(a4CentsOffset) => setSettings((prev) => ({ ...prev, a4CentsOffset }))}

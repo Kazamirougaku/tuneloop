@@ -63,6 +63,22 @@ export const KEY_PITCH_CLASS: Record<KeyName, number> = {
   B: 11,
 };
 
+export const RELATIVE_MINOR_NAME: Record<KeyName, string> = {
+  C: 'A',
+  Db: 'Bb',
+  D: 'B',
+  Eb: 'C',
+  E: 'C#',
+  F: 'D',
+  'F#': 'D#',
+  Gb: 'Eb',
+  G: 'E',
+  Ab: 'F',
+  A: 'F#',
+  Bb: 'G',
+  B: 'G#',
+};
+
 const FLAT_KEYS = new Set<KeyName>(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb']);
 
 const SHARP_NOTE_NAMES = [
@@ -134,7 +150,7 @@ const FLAT_DEGREES: readonly Omit<ScaleDegreeParts, 'jianpuText' | 'solfegeText'
 ];
 
 /**
- * Returns true if the given score key uses flats (F, Bb, Eb, Ab, Db, Gb).
+ * Returns true if the given key uses flats (F, Bb, Eb, Ab, Db, Gb).
  * Sharp/natural keys (C, G, D, A, E, B, F#) return false.
  */
 export function isFlatKey(key: KeyName): boolean {
@@ -142,10 +158,20 @@ export function isFlatKey(key: KeyName): boolean {
 }
 
 /**
- * Format key name according to mode ("1=G" for Chinese, "Major G" for Western).
+ * Compact key label for headers/banners ("1=G" for Chinese, "Major G" for Western).
  */
 export function formatKeyLabel(key: KeyName, mode: MusicMode): string {
   return mode === 'chinese' ? `1=${key}` : `Major ${key}`;
+}
+
+/**
+ * Full key label including relative minor for selectors & guidance cards.
+ * Chinese: "1=C (minor A)"
+ * Western: "Major C / minor A"
+ */
+export function formatKeyWithMinor(key: KeyName, mode: MusicMode): string {
+  const minor = RELATIVE_MINOR_NAME[key];
+  return mode === 'chinese' ? `1=${key} (minor ${minor})` : `Major ${key} / minor ${minor}`;
 }
 
 /**
@@ -179,6 +205,9 @@ export interface ChineseInstrumentHint {
   tongyinPitchClass: number;
   degree: number;
   degreeParts: ScaleDegreeParts;
+  fingeringDegree: number;
+  fingeringParts: ScaleDegreeParts;
+  fingeringLabel: string;
   label: string;
   shortLabel: string;
 }
@@ -188,6 +217,9 @@ export interface WesternInstrumentHint {
   writtenPitchClass: number;
   writtenKey: KeyName;
   semitoneShift: number;
+  fingeringDegree: number;
+  fingeringParts: ScaleDegreeParts;
+  fingeringLabel: string;
   label: string;
   shortLabel: string;
 }
@@ -210,7 +242,7 @@ const WRITTEN_KEY_BY_PC: readonly KeyName[] = [
 ];
 
 /**
- * Calculate performance key / Tongyin hint from Score Key S and Instrument Key I.
+ * Calculate performance key / Tongyin + instrument fingering hint from Score Key S and Instrument Key I.
  */
 export function calculateInstrumentHint(
   scoreKey: KeyName,
@@ -220,6 +252,12 @@ export function calculateInstrumentHint(
 ): InstrumentHint {
   const s = KEY_PITCH_CLASS[scoreKey];
   const i = KEY_PITCH_CLASS[instrumentKey];
+
+  // Fingering degree: which native degree on Instrument I sounds the Score tonic S
+  // e.g. Score=G(7), Instrument=D(2) => (7 - 2 + 12) % 12 = 5 => degree 4 => "指法 4 = G"
+  const fingeringDegree = (s - i + 12) % 12;
+  const fingeringParts = getScaleDegreeParts(fingeringDegree, isFlatKey(scoreKey));
+  const fingeringLabel = `指法 ${fingeringParts.jianpuText} = ${scoreKey}`;
 
   if (mode === 'chinese') {
     const tongyinPc = tongyinBase === '5' ? (i + 7) % 12 : i;
@@ -231,26 +269,32 @@ export function calculateInstrumentHint(
       tongyinPitchClass: tongyinPc,
       degree: deg,
       degreeParts: parts,
-      label: `筒音作 ${parts.jianpuText}`,
-      shortLabel: `${instPrefix}：筒音作${parts.jianpuText}`,
+      fingeringDegree,
+      fingeringParts,
+      fingeringLabel,
+      label: `筒音作 ${parts.jianpuText} ｜ ${fingeringLabel}`,
+      shortLabel: `${instPrefix}：筒音作${parts.jianpuText} (${fingeringParts.jianpuText}=${scoreKey})`,
     };
   }
 
-  const w = (s - i + 12) % 12;
+  const w = fingeringDegree;
   const semitoneShift = w > 6 ? w - 12 : w;
   const writtenKey = WRITTEN_KEY_BY_PC[w];
   const shiftStr =
     semitoneShift === 0
       ? '原調'
-      : `移調 ${semitoneShift > 0 ? `+${semitoneShift}` : semitoneShift} 半音`;
+      : `${semitoneShift > 0 ? `+${semitoneShift}` : semitoneShift} 半音`;
 
   return {
     mode: 'western',
     writtenPitchClass: w,
     writtenKey,
     semitoneShift,
-    label: `請以 Major ${writtenKey} 演奏（${shiftStr}）`,
-    shortLabel: `${instrumentKey}樂器：Major ${writtenKey}`,
+    fingeringDegree,
+    fingeringParts,
+    fingeringLabel,
+    label: `Major ${writtenKey}（${shiftStr}）｜ ${fingeringLabel}`,
+    shortLabel: `${instrumentKey}樂器：Major ${writtenKey} (${fingeringParts.jianpuText}=${scoreKey})`,
   };
 }
 
@@ -277,27 +321,28 @@ export interface PitchInfo {
   absoluteOctave: number;
   degree: number;
   degreeParts: ScaleDegreeParts;
-  /** Octave offset relative to 4th-octave score tonic (0 = middle, +1 = 1 high dot, -1 = 1 low dot) */
+  /** Octave offset relative to 4th-octave reference tonic (0 = middle, +1 = 1 high dot, -1 = 1 low dot) */
   octaveOffset: number;
   isTonic: boolean;
   frequency: number;
 }
 
 /**
- * Get full dual-track pitch display info (movable-do Jianpu / Solfege + absolute pitch) for any MIDI note.
+ * Get full dual-track pitch display info (movable-do Jianpu / Solfege + absolute pitch)
+ * for any MIDI note relative to a reference key (instrument key or score key).
  */
 export function getPitchInfo(
   midi: number,
-  scoreKey: KeyName,
+  referenceKey: KeyName,
   a4CentsOffset: number = 0
 ): PitchInfo {
   const pc = ((midi % 12) + 12) % 12;
   const absoluteOctave = Math.floor(midi / 12) - 1;
-  const useFlats = isFlatKey(scoreKey);
+  const useFlats = isFlatKey(referenceKey);
   const absolutePitchName = useFlats ? FLAT_NOTE_NAMES[pc] : SHARP_NOTE_NAMES[pc];
   const absoluteNoteName = `${absolutePitchName}${absoluteOctave}`;
 
-  const tonicMidi = 60 + KEY_PITCH_CLASS[scoreKey];
+  const tonicMidi = 60 + KEY_PITCH_CLASS[referenceKey];
   const diff = midi - tonicMidi;
   const octaveOffset = Math.floor(diff / 12);
   const degree = ((diff % 12) + 12) % 12;
@@ -315,6 +360,21 @@ export function getPitchInfo(
     isTonic: degree === 0,
     frequency: midiToFrequency(midi, a4CentsOffset),
   };
+}
+
+/**
+ * Build the 12-note drone scale row aligned to the instrument key (Button 0 is always tonic "1"/"Do").
+ * octaveOffset 0 starts at 4th-octave tonic (e.g. D4..C#5 for D key, C4..B4 for C key).
+ */
+export function getDroneScalePitches(
+  instrumentKey: KeyName,
+  octaveOffset: number,
+  a4CentsOffset: number = 0
+): PitchInfo[] {
+  const baseTonicMidi = 60 + KEY_PITCH_CLASS[instrumentKey] + octaveOffset * 12;
+  return Array.from({ length: 12 }, (_, deg) =>
+    getPitchInfo(baseTonicMidi + deg, instrumentKey, a4CentsOffset)
+  );
 }
 
 export function formatSignedSemitones(semitones: number): string {

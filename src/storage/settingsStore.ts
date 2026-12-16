@@ -15,7 +15,7 @@ export interface AppSettings {
   speed: number; // 50..300 (%)
   semitones: number; // -12..12
   droneTone: DroneTone;
-  droneMidi: number; // 36 (C2) .. 96 (C7), default 69 (A4)
+  droneOctaveOffset: number; // -2..+2 octaves relative to 4th-octave instrument tonic
   a4CentsOffset: number; // -50..50
   bpm: number; // 30..400
   beatsPerMeasure: number; // 1..12
@@ -52,7 +52,7 @@ export function getDefaultSettings(): AppSettings {
     speed: 100,
     semitones: 0,
     droneTone: 'clarinet',
-    droneMidi: 69, // A4
+    droneOctaveOffset: 0,
     a4CentsOffset: 0,
     bpm: 90,
     beatsPerMeasure: 4,
@@ -111,7 +111,9 @@ export function loadSettings(): AppSettings {
         parsed.droneTone === 'clarinet' || parsed.droneTone === 'flute' || parsed.droneTone === 'sine'
           ? parsed.droneTone
           : defaults.droneTone,
-      droneMidi: Math.round(clamp(Number(parsed.droneMidi ?? defaults.droneMidi), 36, 96)),
+      droneOctaveOffset: Math.round(
+        clamp(Number(parsed.droneOctaveOffset ?? defaults.droneOctaveOffset), -2, 2)
+      ),
       a4CentsOffset: Math.round(clamp(Number(parsed.a4CentsOffset ?? defaults.a4CentsOffset), -50, 50)),
       bpm: Math.round(clamp(Number(parsed.bpm ?? defaults.bpm), 30, 400)),
       beatsPerMeasure: Math.round(clamp(Number(parsed.beatsPerMeasure ?? defaults.beatsPerMeasure), 1, 12)),

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateAutoSemitoneShift,
   calculateInstrumentHint,
+  formatKeyWithMinor,
   formatTranspositionBanner,
   getA4Frequency,
+  getDroneScalePitches,
   getPitchInfo,
   isFlatKey,
   midiToFrequency,
@@ -24,8 +26,19 @@ describe('music/theory', () => {
     });
   });
 
+  describe('formatKeyWithMinor', () => {
+    it('includes relative minor for Chinese and Western modes', () => {
+      expect(formatKeyWithMinor('C', 'chinese')).toBe('1=C (minor A)');
+      expect(formatKeyWithMinor('C', 'western')).toBe('Major C / minor A');
+      expect(formatKeyWithMinor('G', 'chinese')).toBe('1=G (minor E)');
+      expect(formatKeyWithMinor('F', 'western')).toBe('Major F / minor D');
+      expect(formatKeyWithMinor('Bb', 'western')).toBe('Major Bb / minor G');
+    });
+  });
+
   describe('calculateAutoSemitoneShift', () => {
     it('computes shortest distance in [-5, +6]', () => {
+      expect(calculateAutoSemitoneShift('D', 'G')).toBe(-5);
       expect(calculateAutoSemitoneShift('G', 'C')).toBe(-5);
       expect(calculateAutoSemitoneShift('C', 'G')).toBe(5);
       expect(calculateAutoSemitoneShift('F#', 'C')).toBe(6);
@@ -37,41 +50,42 @@ describe('music/theory', () => {
   });
 
   describe('calculateInstrumentHint - Chinese mode', () => {
-    it('D調笛作5基準吹 1=G -> 筒音作 2', () => {
+    it('D調笛作5基準吹 1=G -> 筒音作 2 ｜ 指法 4 = G', () => {
       const hint = calculateInstrumentHint('G', 'D', 'chinese', '5');
       expect(hint.mode).toBe('chinese');
       if (hint.mode === 'chinese') {
         expect(hint.degree).toBe(2);
         expect(hint.degreeParts.jianpuText).toBe('2');
-        expect(hint.label).toBe('筒音作 2');
+        expect(hint.fingeringLabel).toBe('指法 4 = G');
+        expect(hint.label).toBe('筒音作 2 ｜ 指法 4 = G');
       }
     });
 
-    it('C調陶笛作1基準吹 1=F -> 筒音作 5', () => {
+    it('C調陶笛作1基準吹 1=F -> 筒音作 5 ｜ 指法 4 = F', () => {
       const hint = calculateInstrumentHint('F', 'C', 'chinese', '1');
       expect(hint.mode).toBe('chinese');
       if (hint.mode === 'chinese') {
         expect(hint.degree).toBe(7);
         expect(hint.degreeParts.jianpuText).toBe('5');
-        expect(hint.label).toBe('筒音作 5');
+        expect(hint.fingeringLabel).toBe('指法 4 = F');
+        expect(hint.label).toBe('筒音作 5 ｜ 指法 4 = F');
       }
     });
 
-    it('D調笛作5基準吹 1=D -> 筒音作 5', () => {
+    it('D調笛作5基準吹 1=D -> 筒音作 5 ｜ 指法 1 = D', () => {
       const hint = calculateInstrumentHint('D', 'D', 'chinese', '5');
       expect(hint.mode).toBe('chinese');
       if (hint.mode === 'chinese') {
         expect(hint.degreeParts.jianpuText).toBe('5');
+        expect(hint.fingeringLabel).toBe('指法 1 = D');
       }
     });
 
     it('uses flat accidental in flat score keys and sharp accidental in sharp score keys', () => {
-      // C instrument (base 1 -> T=0) playing 1=B (S=11) => deg=1 => #1 in B major
       const sharpHint = calculateInstrumentHint('B', 'C', 'chinese', '1');
       if (sharpHint.mode === 'chinese') {
         expect(sharpHint.degreeParts.jianpuText).toBe('#1');
       }
-      // G instrument (base 1 -> T=7) playing 1=Gb (S=6) => deg=1 => b2 in Gb major
       const flatHint = calculateInstrumentHint('Gb', 'G', 'chinese', '1');
       if (flatHint.mode === 'chinese') {
         expect(flatHint.degreeParts.jianpuText).toBe('b2');
@@ -80,14 +94,24 @@ describe('music/theory', () => {
   });
 
   describe('calculateInstrumentHint - Western mode', () => {
-    it('Bb clarinet playing C score -> Major D (+2 semitones)', () => {
+    it('D instrument playing Major G score -> Major F (+5 semitones) ｜ 指法 4 = G', () => {
+      const hint = calculateInstrumentHint('G', 'D', 'western', '5');
+      expect(hint.mode).toBe('western');
+      if (hint.mode === 'western') {
+        expect(hint.writtenKey).toBe('F');
+        expect(hint.semitoneShift).toBe(5);
+        expect(hint.fingeringLabel).toBe('指法 4 = G');
+        expect(hint.label).toBe('Major F（+5 半音）｜ 指法 4 = G');
+      }
+    });
+
+    it('Bb clarinet playing C score -> Major D (+2 semitones) ｜ 指法 2 = C', () => {
       const hint = calculateInstrumentHint('C', 'Bb', 'western', '5');
       expect(hint.mode).toBe('western');
       if (hint.mode === 'western') {
         expect(hint.writtenKey).toBe('D');
         expect(hint.semitoneShift).toBe(2);
-        expect(hint.label).toContain('Major D');
-        expect(hint.label).toContain('+2 半音');
+        expect(hint.label).toBe('Major D（+2 半音）｜ 指法 2 = C');
       }
     });
 
@@ -98,6 +122,30 @@ describe('music/theory', () => {
         expect(hint.writtenKey).toBe('A');
         expect(hint.semitoneShift).toBe(-3);
       }
+    });
+  });
+
+  describe('getDroneScalePitches - instrument-aligned scale starting at 1', () => {
+    it('starts on D4 as 1 for D instrument and keeps all 12 notes in same octave', () => {
+      const pitches = getDroneScalePitches('D', 0, 0);
+      expect(pitches).toHaveLength(12);
+      expect(pitches[0].absoluteNoteName).toBe('D4');
+      expect(pitches[0].degreeParts.jianpuText).toBe('1');
+      expect(pitches[0].octaveOffset).toBe(0);
+      expect(pitches[5].absoluteNoteName).toBe('G4');
+      expect(pitches[5].degreeParts.jianpuText).toBe('4');
+      expect(pitches[11].absoluteNoteName).toBe('C#5');
+      expect(pitches[11].degreeParts.jianpuText).toBe('7');
+      expect(pitches[11].octaveOffset).toBe(0);
+    });
+
+    it('shifts entire row cleanly by octaveOffset', () => {
+      const low = getDroneScalePitches('D', -1, 0);
+      expect(low[0].absoluteNoteName).toBe('D3');
+      expect(low[0].octaveOffset).toBe(-1);
+      const high = getDroneScalePitches('D', 1, 0);
+      expect(high[0].absoluteNoteName).toBe('D5');
+      expect(high[0].octaveOffset).toBe(1);
     });
   });
 
@@ -162,7 +210,7 @@ describe('music/theory', () => {
   });
 
   describe('formatTranspositionBanner', () => {
-    it('formats Chinese mode example matching spec', () => {
+    it('formats Chinese mode banner with Tongyin and fingering', () => {
       const text = formatTranspositionBanner({
         mode: 'chinese',
         scoreKey: 'G',
@@ -171,7 +219,7 @@ describe('music/theory', () => {
         tongyinBase: '5',
         semitones: -5,
       });
-      expect(text).toBe('1=G ｜ D調笛：筒音作2 ｜ 音樂 -5 半音');
+      expect(text).toBe('1=G ｜ D調笛：筒音作2 (4=G) ｜ 音樂 -5 半音');
     });
   });
 });
